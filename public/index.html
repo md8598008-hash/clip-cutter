@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Cutter</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0e0e11;color:#e6e6ea;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:16px;min-height:100vh}
+  .wrap{width:100%;max-width:760px}
+  h1{font-size:20px;font-weight:600}
+  .sub{color:#8b8b96;font-size:13px;margin-bottom:16px}
+  .card{background:#17171c;border:1px solid #26262e;border-radius:14px;padding:16px;margin-bottom:14px}
+  video{width:100%;border-radius:10px;background:#000;display:block}
+  input[type=file]{display:none}
+  input[type=url],input[type=number]{width:100%;background:#0f0f13;border:1px solid #2c2c36;color:#e6e6ea;padding:10px;border-radius:8px;font-size:15px}
+  .btn{display:inline-block;background:#2f2f3a;color:#e6e6ea;border:1px solid #3a3a46;padding:10px 16px;border-radius:9px;font-size:14px;cursor:pointer}
+  .btn.primary{background:#4f7cff;border-color:#4f7cff;color:#fff}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  .field{margin-bottom:12px}
+  label{display:block;font-size:13px;color:#9a9aa6;margin-bottom:6px}
+  input[type=range]{width:100%;accent-color:#4f7cff}
+  .hint{font-size:12px;color:#6f6f7d;margin-top:6px}
+  .status{font-size:13px;color:#8b8b96;margin-top:10px;min-height:18px}
+  .bar{height:6px;background:#26262e;border-radius:4px;overflow:hidden;margin-top:8px;display:none}
+  .bar>div{height:100%;width:0;background:#4f7cff;transition:width .2s}
+  .hidden{display:none!important}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:#9a9aa6}
+  .preset{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .preset button{background:#22222a;border:1px solid #2f2f3a;color:#c6c6d0;padding:6px 10px;border-radius:7px;font-size:12px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Clip Cutter</h1>
+  <p class="sub">ভিডিও লিংক দাও, তারপর কত থেকে কত সেকেন্ড চাই ঠিক করো।</p>
+
+  <div class="card">
+    <div class="field">
+      <label>ভিডিও URL</label>
+      <input type="url" id="urlIn" placeholder="https://www.pornhub.com/view_video.php?viewkey=...">
+    </div>
+    <div class="row">
+      <button class="btn primary" id="loadUrlBtn">লিংক লোড করো</button>
+      <label class="btn" for="file">ফাইল আপলোড</label>
+      <input type="file" id="file" accept="video/*">
+    </div>
+  </div>
+
+  <div class="card hidden" id="editor">
+    <video id="preview" controls playsinline></video>
+    <div class="field" style="margin-top:14px">
+      <label>শুরু (সেকেন্ড)</label>
+      <input type="number" id="startNum" min="0" step="0.1" value="0">
+      <input type="range" id="startRange" min="0" step="0.1" value="0">
+    </div>
+    <div class="field">
+      <label>শেষ (সেকেন্ড)</label>
+      <input type="number" id="endNum" min="0" step="0.1" value="0">
+      <input type="range" id="endRange" min="0" step="0.1" value="0">
+    </div>
+    <div class="field">
+      <label>দৈর্ঘ্য: <span id="durLabel">0.0</span>s — ক্লিপ: <span id="clipLen">0.0</span>s</label>
+      <div class="preset">
+        <button data-a="0" data-b="30">০–৩০</button>
+        <button data-a="0" data-b="60">০–১ মিনিট</button>
+        <button data-a="60" data-b="90">১–১.৫ মিনিট</button>
+        <button data-a="30" data-b="90">৩০–৯০</button>
+        <button data-a="0" data-b="-1">পুরোটা</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>রেজোলিউশন স্কেল</label>
+      <input type="range" id="scale" min="0.25" max="1" step="0.05" value="1">
+    </div>
+    <div class="field">
+      <label class="chk"><input type="checkbox" id="mute"> অডিও বাদ</label>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="renderBtn">ক্লিপ তৈরি করো</button>
+      <a id="dlLink" class="hidden" download="clip.webm"><button class="btn hidden" id="dlBtn">ডাউনলোড</button></a>
+    </div>
+    <div class="bar" id="bar"><div></div></div>
+    <p class="status" id="status"></p>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const urlIn=$('urlIn'),file=$('file'),editor=$('editor'),preview=$('preview');
+const startNum=$('startNum'),endNum=$('endNum'),startRange=$('startRange'),endRange=$('endRange');
+const durLabel=$('durLabel'),clipLen=$('clipLen'),scale=$('scale'),mute=$('mute');
+const renderBtn=$('renderBtn'),dlBtn=$('dlBtn'),dlLink=$('dlLink');
+const bar=$('bar'),barFill=bar.firstElementChild,status=$('status');
+let duration=0,busy=false;
+const clamp=v=>Math.max(0,Math.min(duration,v));
+const setStatus=t=>status.textContent=t;
+const refreshLen=()=>clipLen.textContent=Math.max(0,(+endNum.value)-(+startNum.value)).toFixed(1);
+
+async function loadUrl(){
+  const u=urlIn.value.trim(); if(!u)return;
+  setStatus('রিজলভ হচ্ছে...');
+  try{
+    const r=await fetch('/resolve?url='+encodeURIComponent(u));
+    const j=await r.json();
+    if(j.error){setStatus('ব্যর্থ: '+j.error);return;}
+    preview.src='/proxy?url='+encodeURIComponent(j.src)+'&referer='+encodeURIComponent(j.referer||'');
+    preview.load(); setStatus('লোড হচ্ছে...');
+  }catch(e){setStatus('ব্যর্থ: '+e.message);}
+}
+$('loadUrlBtn').onclick=loadUrl;
+file.onchange=()=>{const f=file.files[0];if(!f)return;preview.src=URL.createObjectURL(f);preview.load();setStatus('');};
+
+preview.addEventListener('loadedmetadata',()=>{
+  duration=preview.duration||0;
+  if(!isFinite(duration)||duration===0){setStatus('দৈর্ঘ্য পড়া যায়নি');return;}
+  editor.classList.remove('hidden');
+  durLabel.textContent=duration.toFixed(1);
+  startRange.max=endRange.max=duration;startNum.max=endNum.max=duration;
+  startNum.value=0;startRange.value=0;endNum.value=duration;endRange.value=duration;
+  refreshLen();setStatus('প্রস্তুত।');
+});
+preview.addEventListener('error',()=>setStatus('ভিডিও লোড হয়নি।'));
+
+startRange.oninput=()=>{startNum.value=startRange.value;if(+startNum.value>+endNum.value)endNum.value=endRange.value=startNum.value;refreshLen();};
+startNum.oninput=()=>{startRange.value=clamp(+startNum.value);refreshLen();};
+endRange.oninput=()=>{endNum.value=endRange.value;if(+endNum.value<+startNum.value)startNum.value=startRange.value=endNum.value;refreshLen();};
+endNum.oninput=()=>{endRange.value=clamp(+endNum.value);refreshLen();};
+document.querySelectorAll('.preset button').forEach(b=>b.onclick=()=>{
+  startNum.value=startRange.value=clamp(+b.dataset.a);
+  endNum.value=endRange.value=(+b.dataset.b<0?duration:clamp(+b.dataset.b));
+  refreshLen();
+});
+
+renderBtn.onclick=async()=>{
+  if(busy||!preview.src)return;
+  const start=clamp(+startNum.value),end=clamp(+endNum.value);
+  if(end-start<0.2){setStatus('কমপক্ষে ০.২ সেকেন্ড');return;}
+  busy=true;renderBtn.disabled=true;dlBtn.classList.add('hidden');
+  setStatus('রেন্ডার হচ্ছে...');bar.style.display='block';barFill.style.width='0%';
+  const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+  if(!mime){setStatus('MediaRecorder নেই');busy=false;renderBtn.disabled=false;return;}
+  preview.muted=mute.checked;preview.currentTime=start;
+  await new Promise(r=>preview.addEventListener('seeked',r,{once:true}));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.round((preview.videoWidth||640)*scale.value);
+  canvas.height=Math.round((preview.videoHeight||360)*scale.value);
+  const ctx=canvas.getContext('2d');
+  const stream=canvas.captureStream(30);
+  if(!mute.checked){
+    try{
+      if(!window._ac)window._ac=new AudioContext();
+      if(!window._src){window._src=window._ac.createMediaElementSource(preview);window._dest=window._ac.createMediaStreamDestination();window._src.connect(window._dest);window._src.connect(window._ac.destination);}
+      window._dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+    }catch(e){}
+  }
+  let raf;
+  const draw=()=>{if(!preview.paused&&!preview.ended){ctx.drawImage(preview,0,0,canvas.width,canvas.height);barFill.style.width=Math.min(100,((preview.currentTime-start)/(end-start))*100)+'%';}raf=requestAnimationFrame(draw);};
+  raf=requestAnimationFrame(draw);
+  const chunks=[];
+  const rec=new MediaRecorder(stream,{mimeType:mime});
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  rec.onstop=()=>{
+    cancelAnimationFrame(raf);
+    const blob=new Blob(chunks,{type:'video/webm'});
+    dlLink.href=URL.createObjectURL(blob);
+    dlLink.classList.remove('hidden');dlBtn.classList.remove('hidden');
+    barFill.style.width='100%';
+    setStatus('তৈরি — '+(blob.size/1048576).toFixed(1)+' MB');
+    busy=false;renderBtn.disabled=false;preview.muted=false;
+  };
+  rec.start(250);await preview.play();
+  const w=()=>{if(preview.currentTime>=end-0.05||preview.ended){preview.pause();rec.stop();}else requestAnimationFrame(w);};
+  w();
+};
+</script>
+</body>
+</html>
